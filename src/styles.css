@@ -670,3 +670,11 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 .guide summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .guide ul { margin: 8px 0 2px; padding-left: 18px; font-size: 13.5px; line-height: 1.55; color: var(--ink-2); }
 .guide li + li { margin-top: 4px; }
+
+/* 영수증 사진으로 채우기 */
+.receipt-row { margin-bottom: 4px; }
+.receipt-btn { width: 100%; justify-content: center; border-style: dashed; }
+.receipt-btn.busy { opacity: .7; pointer-events: none; }
+.receipt-btn.busy svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#expReceiptHint { margin: 6px 2px 0; }

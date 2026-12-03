@@ -9,6 +9,7 @@ import {
   doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, runTransaction,
   serverTimestamp, deleteField, FieldPath, Timestamp, arrayRemove,
 } from "firebase/firestore";
+import { getFunctions, httpsCallable, connectFunctionsEmulator } from "firebase/functions";
 import { firebaseConfig } from "./firebase-config.js";
 import { app, CITY, normalizePlan, onSave, save, esc, byId as placeById } from "./store.js";
 import { buildMarkers, renderDays, renderChips } from "./render.js";
@@ -27,6 +28,14 @@ const db = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManag
 if (EMULATOR) {
   connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
   connectFirestoreEmulator(db, "127.0.0.1", 8080);
+}
+const functions = getFunctions(fb, "asia-northeast3");
+if (EMULATOR) connectFunctionsEmulator(functions, "127.0.0.1", 5001);
+
+// 영수증 사진 인식 (서버 함수 functions/index.js → Claude). 로그인·짝꿍 연결이 필요
+export async function readReceipt(data) {
+  const res = await httpsCallable(functions, "readReceipt", { timeout: 120_000 })(data);
+  return res.data;
 }
 
 /* ---------- 상태 ---------- */

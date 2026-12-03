@@ -36,6 +36,8 @@
   - 총액·예산 남은 돈·원화 환산, 분류별 비율, 여행 중엔 하루 평균과 남은 날 하루 예산
   - 몫대로 계산한 정산 금액 → **정산 완료로 기록**하면 0으로
   - 날짜별 묶음과 하루 합계, 분류·사람 필터, CSV 내보내기(엑셀에서 바로 열림)
+  - **📷 영수증 사진으로 채우기**: 사진을 올리면 Claude가 가게 이름·합계·통화·날짜·분류·카드/현금을 읽어 입력 칸을 채움 → 확인하고 저장
+    (짝꿍과 연결된 계정만, 한 사람당 하루 40장. 아래 "영수증 인식 서버 함수" 설정 필요)
 - **준비 탭**: D-day, 가계부 요약, 출발 전 체크리스트(기본 목록 제공, 누가 했는지 표시)
 - **여러 도시 일정표**: 전체 여행 기간 + 주로 머무는 도시 + 다른 도시에 머무는 날(예: 시드니 11/15~24 중 17~19일은 케언즈) → 도시마다 해당 날짜 칸이 생기고 Day 번호·D-day·날씨·예약·오늘 모드가 전체 여행 기준으로 맞춰짐
 - **여행 중 오늘 모드**: 오늘 일정 카드(다음 장소 길안내, 오늘 지출 기록), 하루 처음 열 때 일정 탭부터
@@ -47,6 +49,23 @@
 - 현지에서 길안내가 필요할 땐 "휴대폰 구글맵 앱으로 길안내" 버튼
 
 API 키 없이도 기본 무료 지도로 동작합니다 (이때는 경로가 직선으로 표시됨).
+
+## 영수증 인식 서버 함수 (Firebase Functions + Claude)
+앱은 GitHub Pages라 API 키를 둘 수 없어서, `functions/`의 `readReceipt` 함수(서울 리전)가 사진을 받아 Claude API로 읽어요.
+- 사진은 앱에서 긴 변 1600px JPEG로 줄여 보내고, 서버에 저장하지 않아요
+- 로그인 + 커플 멤버만 호출 가능, `receiptUsage/{uid}`로 하루 횟수 제한 (Firestore 규칙상 앱에선 못 읽음)
+
+처음 한 번 설정:
+1. Firebase 콘솔에서 프로젝트를 **Blaze(종량제)** 요금제로 전환 (서버 함수에 필요, 소량은 무료 범위)
+2. Anthropic API 키 만들기: https://platform.claude.com → API Keys
+3. 배포:
+   ```bash
+   npm install -g firebase-tools && firebase login
+   cd functions && npm install && cd ..
+   firebase functions:secrets:set ANTHROPIC_API_KEY   # 키를 붙여넣기 (저장소에는 안 들어감)
+   firebase deploy --only functions
+   ```
+함수를 배포하기 전에는 버튼을 눌러도 "영수증을 읽지 못했어요. 직접 입력해 주세요."라고만 나와요.
 
 ## 개발
 ```bash
@@ -66,7 +85,8 @@ VITE_GOOGLE_MAPS_API_KEY=... npm run dev   # 내 키로 구글 기능 테스트
 | `src/render.js` | 지도 핀·목록·일정 화면 |
 | `src/stays.js` | 에어비앤비 숙소 후보 |
 | `src/pick.js` | 함께 고르기 (좋아요·매치) |
-| `src/ledger.js` | 가계부 탭(지출·예산·환율·정산·CSV) |
+| `src/ledger.js` | 가계부 탭(지출·예산·환율·정산·CSV, 영수증 사진 채우기) |
+| `functions/` | 영수증 인식 서버 함수 (`cd functions && npm test`) |
 | `src/prep.js` | 준비 탭(D-day·체크리스트)과 오늘 카드 |
 | `src/trip.js`, `src/tripui.js` | 여러 도시 일정표 (날짜별 도시, 편집 창) |
 | `src/sheet.js` | 휴대폰 아래 시트·탭 전환 |

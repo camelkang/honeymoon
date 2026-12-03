@@ -183,7 +183,8 @@ export function renderLedger() {
 
   el.innerHTML = `
     <section class="card">
-      <div class="card-h">${icon("wallet", 18)}<b>우리 가계부</b><span class="muted">${esc(CITY.name)}</span>
+      <div class="card-h">${icon("wallet", 18)}<b>우리 가계부</b>
+        <button class="btn sm" data-act="addReceipt" aria-label="영수증 사진으로 기록">${icon("camera", 15)}영수증</button>
         <button class="btn sm primary" data-act="addExp">${icon("plus", 15)}지출</button></div>
       <div class="budget">
         <div class="budget-n"><b>${money(t.sum)}</b><span>${budget ? `/ ${money(budget)}` : "썼어요"}</span></div>
@@ -192,7 +193,7 @@ export function renderLedger() {
       ${t.sum > 0 && won(t.sum) ? `<p class="hint">${won(t.sum)} <small class="fx-src">${state.fx > 0 ? `직접 넣은 환율 1 ${cur} = ${fmtRate(state.fx)}원` : `오늘 환율 1 ${cur} = ${fmtRate(autoFx(cur))}원`}</small></p>` : ""}
       ${t.unconverted ? `<p class="hint warn">원화로 적은 지출 ${t.unconverted}건은 환율을 불러오면 합계에 들어가요.</p>` : ""}
       ${budget ? `<div class="meter" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div>` : ""}
-      ${daysSpent ? `<div class="ledger-stats">
+      ${daysSpent && spending().length ? `<div class="ledger-stats">
           <div><b>${money(perDay)}</b><span>하루 평균</span></div>
           ${budget && daysLeft > 0 ? `<div><b class="${budget - t.sum < 0 ? "over" : ""}">${money(Math.max(0, budget - t.sum) / daysLeft)}</b><span>남은 ${daysLeft}일 하루 예산</span></div>` : ""}
           ${t.cash ? `<div><b>${money(t.cash)}</b><span>현금으로 쓴 돈</span></div>` : ""}
@@ -278,6 +279,7 @@ export function openExp(id, preset = {}) {
     return;
   }
   f.reset();
+  setReceiptHint("");
   dlg.dataset.id = e ? e.id : "";
   document.getElementById("expDlgTitle").textContent = e ? "지출 고치기" : "지출 기록";
   document.getElementById("expDel").hidden = !e;
@@ -299,6 +301,65 @@ export function openExp(id, preset = {}) {
   dlg.showModal();
   f.amount.focus();   // showModal 직후 바로 (지연시키면 이미 입력 중인 칸에서 포커스를 빼앗음)
 }
+/* ---------- 영수증 사진 → 입력 칸 채우기 (서버 함수가 Claude로 읽음) ---------- */
+function setReceiptHint(text) {
+  const h = document.getElementById("expReceiptHint"); if (!h) return;
+  h.textContent = text; h.hidden = !text;
+}
+// 큰 사진은 긴 변 1600px JPEG로 줄여서 보냄 (글자는 충분히 읽히고 전송은 빠르게)
+async function shrinkImage(file, max = 1600) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = url; });
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = Object.assign(document.createElement("canvas"), { width: Math.round(img.naturalWidth * k), height: Math.round(img.naturalHeight * k) });
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.85).split(",")[1];
+  } finally { URL.revokeObjectURL(url); }
+}
+const setRadio = (f, n, v) => { const r = f.querySelector(`[name=${n}][value="${CSS.escape(v)}"]`); if (r) { r.checked = true; r.dispatchEvent(new Event("change")); } return !!r; };
+// 읽은 결과를 창에 채움. 현지 통화·원화가 아니면 오늘 환율로 현지 통화로 바꿔 넣음
+export async function fillFromReceipt(r) {
+  const f = document.getElementById("expForm");
+  if (!r || !r.is_receipt || !(r.total > 0)) { setReceiptHint("영수증에서 금액을 찾지 못했어요. 직접 입력해 주세요."); return false; }
+  const notes = [];
+  let amount = r.total, cur = String(r.currency || "").toUpperCase();
+  if (cur !== baseCur() && cur !== "KRW") {
+    await Promise.all([loadFx(cur), loadFx(baseCur())]);
+    const toBase = baseCur() === "KRW" ? autoFx(cur) : autoFx(cur) && fxRate() ? autoFx(cur) / fxRate() : 0;
+    if (toBase) { notes.push(`${money(r.total, cur)}를 ${baseCur()}로 바꿨어요`); amount = Math.round(r.total * toBase * 100) / 100; }
+    else notes.push(`영수증 통화(${cur})를 바꾸지 못했어요. 금액을 확인해 주세요`);
+    cur = baseCur();
+  }
+  f.amount.value = amount;
+  setRadio(f, "cur", cur);
+  if (r.title_ko || r.merchant) f.title.value = r.title_ko || r.merchant;
+  if (EXP_CATS[r.category]) f.cat.value = r.category;
+  if (PAY[r.payment]) setRadio(f, "pay", r.payment);
+  if (r.date) {
+    const k = state.days.findIndex((_, i) => dateOfDay(i) === r.date);
+    const first = dateOfDay(0);
+    if (k >= 0) f.day.value = String(k);
+    else if (first && r.date < first) f.day.value = "";   // 여행 전에 낸 돈
+  }
+  setReceiptHint(["영수증에서 읽었어요. 확인하고 저장하세요", ...notes].join(" · "));
+  return true;
+}
+async function scanReceipt(file) {
+  const btn = document.getElementById("expReceipt"), lbl = btn.querySelector(".lbl");
+  btn.classList.add("busy"); lbl.textContent = "영수증 읽는 중…"; setReceiptHint("");
+  try {
+    const image = await shrinkImage(file);
+    const { readReceipt } = await import("./sync.js");
+    const r = await readReceipt({ image, mediaType: "image/jpeg", hintCurrency: baseCur(),
+      tripDates: state.days.map((_, i) => dateOfDay(i)).filter(Boolean) });
+    if (await fillFromReceipt(r)) document.getElementById("expForm").amount.focus();
+  } catch (e) {
+    const known = /^functions\/(unauthenticated|permission-denied|resource-exhausted|invalid-argument|failed-precondition|unavailable)$/.test(e && e.code);
+    setReceiptHint(known ? String(e.message).replace(/\s*\[\w+\]$/, "") : "영수증을 읽지 못했어요. 직접 입력해 주세요.");
+  } finally { btn.classList.remove("busy"); lbl.textContent = "영수증 사진으로 채우기"; }
+}
+
 const pick = (f, n, d) => (f.querySelector(`[name=${n}]:checked`) || {}).value || d;
 function submitExp() {
   const dlg = document.getElementById("expDlg"), f = document.getElementById("expForm");
@@ -324,6 +385,7 @@ export function bindLedger({ showTab, todayCard }) {
   const onClick = e => {
     const t = e.target.closest("[data-act],[data-exp],[data-fcat],[data-fwho]"); if (!t) return;
     if (t.dataset.act === "addExp") return openExp(null);
+    if (t.dataset.act === "addReceipt") { openExp(null); return document.getElementById("expReceiptFile").click(); }
     if (t.dataset.act === "openLedger") return showTab("ledger");
     if (t.dataset.act === "expCsv") return downloadCsv();
     if (t.dataset.act === "settleDone") {
@@ -352,7 +414,9 @@ export function bindLedger({ showTab, todayCard }) {
   document.getElementById("days").parentElement.addEventListener("click", e => {
     if (e.target.closest('[data-act="addExpToday"]')) openExp(null, { day: tripDay() });
   });
-  const dlg = document.getElementById("expDlg");
+  const dlg = document.getElementById("expDlg"), file = document.getElementById("expReceiptFile");
+  document.getElementById("expReceipt").onclick = () => file.click();
+  file.onchange = () => { const fl = file.files[0]; file.value = ""; if (fl) scanReceipt(fl); };
   document.getElementById("expForm").addEventListener("submit", e => { e.preventDefault(); submitExp(); });
   document.getElementById("expCancel").onclick = () => dlg.close();
   document.getElementById("expDel").onclick = () => {

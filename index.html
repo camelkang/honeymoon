@@ -139,6 +139,11 @@
 <dialog id="expDlg" aria-labelledby="expDlgTitle">
   <div class="dlg-head"><h2 id="expDlgTitle">지출 기록</h2></div>
   <form id="expForm" class="form">
+    <div class="receipt-row">
+      <button type="button" class="btn receipt-btn" id="expReceipt"><span data-icon="camera"></span><span class="lbl">영수증 사진으로 채우기</span></button>
+      <input type="file" id="expReceiptFile" accept="image/*" hidden>
+      <p class="hint" id="expReceiptHint" hidden></p>
+    </div>
     <label>금액 (<span id="expCur">AUD</span>)<input type="number" name="amount" min="0" step="0.01" inputmode="decimal" required placeholder="0"></label>
     <label>내용<input type="text" name="title" placeholder="예: 오페라 바 저녁"></label>
     <div class="row nowrap">
